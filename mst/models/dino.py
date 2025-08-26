@@ -123,26 +123,29 @@ class DinoV2ClassifierSlice(BasicClassifier):
 
         x = rearrange(x, 'b c d h w -> (b d c) h w')
         x = x[:, None]
-        x = x.repeat(1, 3, 1, 1) # Gray to RGB
+        x = x.repeat(1, 3, 1, 1) # Gray to RGB 因為ViT訓練時是吃三通道的RGB影像的
 
         # x = slices2rgb(x) # [B, 1, D, H, W] -> [B*D//3, 3, H, W]
 
         x = self.encoder(x) # [(B D), C, H, W] -> [(B D), out] 
 
         # Bottleneck: force to focus on relevant features for classification 
+        # 看來他們最終是沒有設定降維的bottleneck的
         if hasattr(self, 'bottleneck'):
             x = self.bottleneck(x)
         
         # Slice fusion 
+        # 將每個slice的特徵向量轉換為 [B, D, E]，其中D是slice數量，E是特徵維度
         x = rearrange(x, '(b d) e -> b d e', b=B)
 
+        # 將切片位置編碼添加到特徵向量中
         if hasattr(self, 'slice_pos_emb'):
             pos = torch.arange(0, x.shape[1], dtype=torch.long, device=x.device)
             x += self.slice_pos_emb(pos)
         
         if self.slice_fusion_type == 'transformer':
             x = torch.concat([self.cls_token.repeat(B, 1, 1), x], dim=1)
- 
+            # 如果slice長度不同就補齊的用意，但我們是batch size = 1 的時候，每次 forward 只處理一個樣本，所以不用這個。
             if src_key_padding_mask is not None: 
                 src_key_padding_mask = src_key_padding_mask.to(self.device)
                 src_key_padding_mask_cls = torch.zeros((B, 1), device=self.device, dtype=bool)

@@ -71,7 +71,7 @@ if __name__ == "__main__":
         batch_size=batch_size, 
         pin_memory=True,
         weights=weights,
-        num_workers=24,
+        num_workers=16,
         num_train_samples=min(len(ds_train), 2000)
     )
 

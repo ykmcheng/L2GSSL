@@ -8,7 +8,7 @@ from .augmentations.augmentations_3d import ImageOrSubjectToTensor, RescaleInten
 
 class LIDC_Dataset3D(data.Dataset):
     # PATH_ROOT = Path('/home/gustav/Coscine_Public/LIDC-IDRI/')
-    PATH_ROOT = Path('/home/gustav/Documents/datasets/LIDC-IDRI/')
+    PATH_ROOT = Path('/data/LIDC-IDRI/')
     LABEL = 'Malignant'
 
     def __init__(

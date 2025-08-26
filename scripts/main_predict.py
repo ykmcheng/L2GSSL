@@ -24,6 +24,17 @@ from mst.models.dino import DinoV2ClassifierSlice
 from mst.utils.roc_curve import plot_roc_curve, cm2acc, cm2x
 from mst.models.utils.functions import tensor2image, tensor_cam2image, minmax_norm, one_hot
 
+def _normalize_mask(mask, source):
+    # None 或布林 → 當沒有 mask
+    if mask is None or isinstance(mask, bool):
+        return None
+    import torch
+    m = torch.as_tensor(mask, dtype=torch.bool, device=source.device)
+    # [S] → [B,S]
+    if m.dim() == 1:
+        m = m.unsqueeze(0).expand(source.shape[0], -1)
+    return m
+
 def get_dataset(name, split, **kwargs):
     if name == 'DUKE':
         return DUKE_Dataset3D(split=split, **kwargs)
@@ -97,35 +108,64 @@ def _pred_resnet(model, source, src_key_padding_mask, save_attn=False, use_softm
 
 
 def run_pred(model, batch, save_attn=False, use_softmax=True, use_tta=False):
-    source, src_key_padding_mask = batch['source'], batch.get('src_key_padding_mask', None)
-    pred_func = None 
-    if isinstance(model, ResNetSliceTrans): 
+    source = batch['source'] if 'source' in batch else batch['img']
+    src_key_padding_mask = _normalize_mask(batch.get('src_key_padding_mask', None), source)
+
+    # 選模型分支
+    if isinstance(model, ResNetSliceTrans) or isinstance(model, DinoV2ClassifierSlice):
         pred_func = _pred_trans
     elif isinstance(model, ResNet):
         pred_func = _pred_resnet
-    elif isinstance(model, DinoV2ClassifierSlice):
-        pred_func = _pred_trans
+    else:
+        raise ValueError(f"Unsupported model type: {type(model)}")
 
-    pred, weight, weight_slice = pred_func(model, source, save_attn, use_softmax)    
+    # 第一次前向 —— 注意參數順序
+    pred, weight, weight_slice = pred_func(model, source, src_key_padding_mask, save_attn, use_softmax)
 
+    # TTA 時也要把 mask 一起傳下去（且順序一致）
     if use_tta:
-        for flip_dim in [(2,), (3,), (4,), (2,3), (2,4), (3,4), (2,3,4),]:
-            pred_i, weight_i, weight_slice_i = pred_func(model, torch.flip(source, flip_dim), save_attn, use_softmax)
-            pred = pred + pred_i
-            if save_attn:
-                weight = weight + torch.flip(weight_i, flip_dim)
-                weight_slice = weight_slice + torch.flip(weight_slice_i, flip_dim)
-
+        for flip_dim in [(2,), (3,), (4,), (2,3), (2,4), (3,4), (2,3,4)]:
+            p_i, w_i, ws_i = pred_func(
+                model,
+                torch.flip(source, flip_dim),
+                src_key_padding_mask,
+                save_attn,
+                use_softmax
+            )
+            pred = pred + p_i
         pred = pred / 8
-        if save_attn:
-            weight = weight / 8
-            weight_slice = weight_slice / 8
 
-    # Interpolate to required size 
-    if save_attn:
-        weight = F.interpolate(weight, size=source.shape[2:], mode='trilinear')
+    return pred, weight, weight_slice
+    # #source, src_key_padding_mask = batch['source'], batch.get('src_key_padding_mask', None)
+    
+    # pred_func = None 
+    # if isinstance(model, ResNetSliceTrans): 
+    #     pred_func = _pred_trans
+    # elif isinstance(model, ResNet):
+    #     pred_func = _pred_resnet
+    # elif isinstance(model, DinoV2ClassifierSlice):
+    #     pred_func = _pred_trans
 
-    return pred, weight, weight_slice 
+    # pred, weight, weight_slice = pred_func(model, source, src_key_padding_mask, save_attn, use_softmax)
+
+    # if use_tta:
+    #     for flip_dim in [(2,), (3,), (4,), (2,3), (2,4), (3,4), (2,3,4),]:
+    #         pred_i, weight_i, weight_slice_i = pred_func(model, torch.flip(source, flip_dim), save_attn, use_softmax)
+    #         pred = pred + pred_i
+    #         if save_attn:
+    #             weight = weight + torch.flip(weight_i, flip_dim)
+    #             weight_slice = weight_slice + torch.flip(weight_slice_i, flip_dim)
+
+    #     pred = pred / 8
+    #     if save_attn:
+    #         weight = weight / 8
+    #         weight_slice = weight_slice / 8
+
+    # # Interpolate to required size 
+    # if save_attn:
+    #     weight = F.interpolate(weight, size=source.shape[2:], mode='trilinear')
+
+    # return pred, weight, weight_slice 
 
 
 
@@ -176,6 +216,9 @@ if __name__ == "__main__":
 
 
     # ------------ Initialize Model ------------
+    # using .ckpt to load the pretrained weight
+    # model = get_model(model_name).load_checkpoint(path_run)
+    # using trained weights made by own self (.json)
     model = get_model(model_name).load_best_checkpoint(path_run)
     model.to(device)
     model.eval()

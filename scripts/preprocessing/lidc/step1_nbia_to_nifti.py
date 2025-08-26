@@ -14,6 +14,7 @@ import torch
 import pydicom
 import pylidc as pl
 from multiprocessing import Pool
+import os
 
 
 
@@ -39,41 +40,72 @@ def dataset2dict(ds, exclude=['PixelData', '']):
             if ((keyword := ds[key].keyword) not in exclude)  and ((value := maybe_convert(ds[key].value)) is not None) }
 
 
+# def scan2nifti(scan_id):
+#     scan = pl.query(pl.Scan).filter(pl.Scan.id == scan_id).first()
+
+#     # Get path to series
+#     path_series = Path(scan.get_path_to_dicom_files())
+
+#     # Read DICOM
+#     img_pl = scan.to_volume()
+#     affine = torch.zeros((4,4))
+#     affine[0, 0] = scan.spacings[0]
+#     affine[1, 1] = scan.spacings[1]
+#     affine[2, 2] = scan.spacings[2]
+#     img_tio = tio.ScalarImage(tensor=img_pl[None], affine=affine)
+
+#     # Read Metadata 
+#     ds = pydicom.dcmread(next(path_series.glob('*.dcm'), None), stop_before_pixels=True)
+#     metadata = dataset2dict(ds)
+    
+#     # Create output folder 
+#     rel_path = path_series.relative_to(path_root_in)
+#     path_out_dir = path_root_out_data/rel_path
+#     path_out_dir.mkdir(exist_ok=True, parents=True)
+
+#     # Write 
+#     filename = 'img.nii.gz' #metadata['ProtocolName']
+#     logger.info(f"Writing file: {filename}:")
+#     img_tio.save(path_out_dir/filename )
+
+#     # Add additional information 
+#     metadata['_SpatialShape'] = list(img_tio.spatial_shape)
+#     metadata['_Path'] = str(rel_path/filename)
+
+#     return metadata
+
 def scan2nifti(scan_id):
     scan = pl.query(pl.Scan).filter(pl.Scan.id == scan_id).first()
 
-    # Get path to series
-    path_series = Path(scan.get_path_to_dicom_files())
+    # series 目錄（如 /data/LIDC-IDRI/LIDC-IDRI-0007/01-01-2000-.../3000631.000000-...）
+    series_dir = Path(scan.get_path_to_dicom_files()).resolve()
 
-    # Read DICOM
-    img_pl = scan.to_volume()
-    affine = torch.zeros((4,4))
-    affine[0, 0] = scan.spacings[0]
-    affine[1, 1] = scan.spacings[1]
-    affine[2, 2] = scan.spacings[2]
-    img_tio = tio.ScalarImage(tensor=img_pl[None], affine=affine)
+    # 產生影像（保留你的作法，但 affine 右下角補 1）
+    img_pl = scan.to_volume()                      # (Z, Y, X)
+    affine = torch.diag(torch.tensor([*scan.spacings, 1.0], dtype=torch.float32))
+    img_tio = tio.ScalarImage(tensor=img_pl[None], affine=affine)  # (C, Z, Y, X)
 
-    # Read Metadata 
-    ds = pydicom.dcmread(next(path_series.glob('*.dcm'), None), stop_before_pixels=True)
+    # 讀 header 取得 UID（不假設有 .dcm 副檔名）
+    ds = pydicom.dcmread(str(next(series_dir.glob("*.dcm"))), stop_before_pixels=True)
+    study_uid  = ds.StudyInstanceUID
+    series_uid = ds.SeriesInstanceUID
+
+    # 病人資料夾名（LIDC-IDRI-xxxx）
+    patient_id = series_dir.parents[1].name
+
+    # === 輸出路徑改成 UID 兩層 ===
+    out_dir = path_root_out_data / patient_id / study_uid / series_uid
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    filename = "img_0.nii.gz"   # 與多數 DataLoader 慣例一致
+    logger.info(f"Writing file: {out_dir/filename}")
+    img_tio.save(out_dir / filename)
+
+    # metadata
     metadata = dataset2dict(ds)
-    
-    # Create output folder 
-    rel_path = path_series.relative_to(path_root_in)
-    path_out_dir = path_root_out_data/rel_path
-    path_out_dir.mkdir(exist_ok=True, parents=True)
-
-    # Write 
-    filename = 'img.nii.gz' #metadata['ProtocolName']
-    logger.info(f"Writing file: {filename}:")
-    img_tio.save(path_out_dir/filename )
-
-    # Add additional information 
-    metadata['_SpatialShape'] = list(img_tio.spatial_shape)
-    metadata['_Path'] = str(rel_path/filename)
-
+    metadata["_SpatialShape"] = list(img_tio.spatial_shape)
+    metadata["_Path"] = str(Path(patient_id) / study_uid / series_uid / filename)  # 相對於 root
     return metadata
-
-
 
 
 
@@ -83,11 +115,14 @@ if __name__ == "__main__":
     # Follow instructions: https://pylidc.github.io/install.html
 
     # Setting 
-    path_root = Path('/home/gustav/Coscine_Public/LIDC-IDRI')
-    path_root_in = path_root/'download/TCIA_LIDC-IDRI_20200921/LIDC-IDRI'
-    path_root_out = path_root/'preprocessed'
-    path_root_out_data = path_root_out/'data'
+    # path_root = Path('/data/LIDC-IDRI')
+    # path_root_in = path_root
+    # path_root_out = path_root/'preprocessed'
+    # path_root_out_data = path_root_out/'data'
+    # path_root_out_data.mkdir(parents=True, exist_ok=True)
+    path_root_out_data = Path(os.getenv("LIDC_PREPROC_ROOT", "/data/LIDC-IDRI/preprocessed/data")).resolve()
     path_root_out_data.mkdir(parents=True, exist_ok=True)
+    path_root_out = path_root_out_data.parent 
 
 
     # Logging 
@@ -116,7 +151,8 @@ if __name__ == "__main__":
     #     metadata_list.append(meta)
 
     # Check export 
-    path_exports = [path.relative_to(path_root_out) for path in path_root_out.rglob('img.nii.gz')]
+    #path_exports = [path.relative_to(path_root_out) for path in path_root_out.rglob('img.nii.gz')]
+    path_exports = [p.relative_to(path_root_out_data) for p in path_root_out_data.rglob("img_0.nii.gz")]
     num_patients = list(set([path.parts[0] for path in  path_exports]))
     print("Exported Patients:", len(num_patients), " of 1010")
     print("Exported Studies:", len(path_exports), " of 1018 (pylidc) or 1308 (TCIA)")

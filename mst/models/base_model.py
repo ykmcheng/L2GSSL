@@ -63,6 +63,9 @@ class VeryBasicModel(pl.LightningModule):
     def load_best_checkpoint(cls, path_checkpoint_dir, **kwargs):
         path_best_checkpoint = cls._get_best_checkpoint_path(path_checkpoint_dir)
         return cls.load_from_checkpoint(path_best_checkpoint, **kwargs)
+    @classmethod
+    def load_checkpoint(cls, path_checkpoint_dir, map_location=None, **kwargs):
+        return cls.load_from_checkpoint(path_checkpoint_dir/'MST_LIDC.ckpt', map_location=map_location, **kwargs)
 
     def load_pretrained(self, checkpoint_path, map_location=None, **kwargs):
         if checkpoint_path.is_dir():
@@ -79,6 +82,7 @@ class VeryBasicModel(pl.LightningModule):
         init_weights.update(pretrained_weights)
         self.load_state_dict(init_weights, strict=strict)
         return self 
+    
 
 
 
