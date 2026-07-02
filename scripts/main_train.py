@@ -21,7 +21,7 @@ from train_utils import (
 
 def build_parser():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--dataset', type=str, required=True, choices=['DUKE', 'LIDC', 'MRNet'])
+    parser.add_argument('--dataset', type=str, required=True, choices=['LIDC', 'MRNet'])
     parser.add_argument('--model', type=str, required=True, choices=['ResNet', 'ResNetSliceTrans', 'DinoV2ClassifierSlice'])
     parser.add_argument('--init_backbone_ckpt', type=str, default=None, help='path to backbone_final.ckpt exported by pretrain')
     parser.add_argument('--dinov2_pretrained_container', action='store_true',

@@ -35,7 +35,6 @@ Dataset implementations live in `data/datasets`, and datamodule helpers live in
 Supported public dataset paths are expected to be prepared before training:
 
 - LIDC-IDRI
-- DUKE breast cancer MRI
 - MRNet
 - Optional LNDb external-test data in LIDC-style layout
 

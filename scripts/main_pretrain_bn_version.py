@@ -20,7 +20,7 @@ from train_utils.ssl import (
 )
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--dataset', type=str, required=True, choices=['DUKE', 'LIDC', 'MRNet'])
+    parser.add_argument('--dataset', type=str, required=True, choices=['LIDC', 'MRNet'])
     parser.add_argument('--model', type=str, required=True, choices=['ResNet', 'ResNetSliceTrans', 'DinoV2ClassifierSlice'])
     parser.add_argument('--path_root_output', type=str, default='./runs', help="Root output path")
     parser.add_argument('--batch_size', type=int, default=2, help="Batch size per GPU/CPU for pretraining")

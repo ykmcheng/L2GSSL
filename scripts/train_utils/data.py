@@ -4,13 +4,11 @@ scripts/train_utils/data.py
 Dataset factory and helpers shared by training scripts.
 """
 
-from data.datasets.dataset_3d_duke import DUKE_Dataset3D
 from data.datasets.dataset_3d_lidc import LIDC_Dataset3D
 from data.datasets.dataset_3d_mrnet import MRNet_Dataset3D
 
 
 DATASET_REGISTRY = {
-    'DUKE': DUKE_Dataset3D,
     'LIDC': LIDC_Dataset3D,
     'MRNet': MRNet_Dataset3D,
 }
