@@ -2,7 +2,7 @@
 
 L2GSSL is a 3D medical image learning codebase built around slice-level
 representation learning, DINOv2-style encoders, downstream classification, and
-baseline comparisons including ResNet, VoCo, and HybridViT experiments.
+baseline comparisons including VoCo, and HybridViT experiments.
 
 This repository keeps source code, preprocessing utilities, and reproducible
 example commands. Training outputs such as checkpoints, logs, W&B runs, result
