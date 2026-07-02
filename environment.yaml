@@ -1,4 +1,4 @@
-name: MST
+name: L2GSSL
 channels:
   - defaults
   - pytorch

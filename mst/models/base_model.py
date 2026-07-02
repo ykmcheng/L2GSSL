@@ -50,8 +50,12 @@ class VeryBasicModel(pl.LightningModule):
 
     @classmethod
     def save_best_checkpoint(cls, path_checkpoint_dir, best_model_path):
+        try:
+            rel_path = str(Path(best_model_path).relative_to(path_checkpoint_dir))
+        except ValueError:
+            rel_path = Path(best_model_path).name
         with open(Path(path_checkpoint_dir) / 'best_checkpoint.json', 'w') as f:
-            json.dump({'best_model_epoch': Path(best_model_path).name}, f)
+            json.dump({'best_model_epoch': rel_path}, f)
 
     @classmethod
     def _get_best_checkpoint_path(cls, path_checkpoint_dir, **kwargs):
@@ -63,9 +67,6 @@ class VeryBasicModel(pl.LightningModule):
     def load_best_checkpoint(cls, path_checkpoint_dir, **kwargs):
         path_best_checkpoint = cls._get_best_checkpoint_path(path_checkpoint_dir)
         return cls.load_from_checkpoint(path_best_checkpoint, **kwargs)
-    @classmethod
-    def load_checkpoint(cls, path_checkpoint_dir, map_location=None, **kwargs):
-        return cls.load_from_checkpoint(path_checkpoint_dir/'MST_LIDC.ckpt', map_location=map_location, **kwargs)
 
     def load_pretrained(self, checkpoint_path, map_location=None, **kwargs):
         if checkpoint_path.is_dir():
@@ -82,7 +83,6 @@ class VeryBasicModel(pl.LightningModule):
         init_weights.update(pretrained_weights)
         self.load_state_dict(init_weights, strict=strict)
         return self 
-    
 
 
 
@@ -130,7 +130,7 @@ class BasicClassifier(BasicModel):
         lr_scheduler= None, 
         lr_scheduler_kwargs={},
         # aucroc_kwargs={"task":"binary"},
-        # acc_kwargs={"task":"binary"}
+        # acc_kwargs={"task":"binary"},
         aucroc_kwargs={"task":"multiclass"},
         acc_kwargs={"task":"multiclass"},
         save_hyperparameters=True,
@@ -141,15 +141,18 @@ class BasicClassifier(BasicModel):
         self.spatial_dims = spatial_dims
         self.loss_func = loss(**loss_kwargs)
         self.loss_kwargs = loss_kwargs 
+        self.auc_roc = None
+        self.acc = None
+        if isinstance(out_ch, int) and out_ch >= 2:
+            aucroc_kwargs.update({'num_classes':out_ch}) 
+            acc_kwargs.update({'num_classes':out_ch}) 
 
-        aucroc_kwargs.update({'num_classes':out_ch}) 
-        acc_kwargs.update({'num_classes':out_ch}) 
-
-        self.auc_roc = nn.ModuleDict({state:AUROC(**aucroc_kwargs) for state in ["train_", "val_", "test_"]}) # 'train' not allowed as key
-        self.acc = nn.ModuleDict({state:Accuracy(**acc_kwargs) for state in ["train_", "val_", "test_"]})
+            self.auc_roc = nn.ModuleDict({state:AUROC(**aucroc_kwargs) for state in ["train_", "val_", "test_"]}) # 'train' not allowed as key
+            self.acc = nn.ModuleDict({state:Accuracy(**acc_kwargs) for state in ["train_", "val_", "test_"]})
 
     
     def _step(self, batch: dict, batch_idx: int, state: str, step: int):
+        
         target = batch['target']
         # target = target[:,None].float()
         batch_size = target.shape[0]
@@ -158,6 +161,7 @@ class BasicClassifier(BasicModel):
         # Run Model 
         pred = self(**batch)
 
+        # Check Debug Info removed to prevent breaking tqdm progress bar
         # ------------------------- Compute Loss ---------------------------
         logging_dict = {}
         logging_dict['loss'] = self.compute_loss(pred, target)
@@ -165,20 +169,23 @@ class BasicClassifier(BasicModel):
         # --------------------- Compute Metrics  -------------------------------
         with torch.no_grad():
             # Aggregate here to compute for entire set later 
-            self.acc[state+"_"].update(pred, target)
-            self.auc_roc[state+"_"].update(pred, target) 
-            
+            if self.acc is not None and self.auc_roc is not None:
+                self.acc[state+"_"].update(pred, target)
+                self.auc_roc[state+"_"].update(pred, target) 
+
             # ----------------- Log Scalars ----------------------
             for metric_name, metric_val in logging_dict.items():
                 self.log(f"{state}/{metric_name}", metric_val, batch_size=batch_size, on_step=True, on_epoch=True, 
-                         sync_dist=False) 
+                         sync_dist=False, prog_bar=True) 
 
         return logging_dict['loss'] 
 
     def _epoch_end(self, state):
+        if self.acc is None or self.auc_roc is None:
+            return
         for name, value in [("ACC", self.acc[state+"_"]), ("AUC_ROC", self.auc_roc[state+"_"])]:
             self.log(f"{state}/{name}", value.compute(), batch_size=self.batch_size, on_step=False, on_epoch=True, 
-                     sync_dist=True)
+                     sync_dist=True, prog_bar=True)
             value.reset()
 
     def compute_loss(self, pred, target):

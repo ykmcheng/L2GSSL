@@ -7,10 +7,10 @@ with open('README.md', encoding='utf-8') as f:
 #     install_requires = f.read()
 
 setup(
-    name='MST',
-    author="Gustav Müller-Franzes",
+    name='L2GSSL',
+    author="ykmcheng",
     version="1.0",
-    description="Code for MST", 
+    description="Code for L2GSSL",
     long_description=long_description,
     long_description_content_type="text/markdown",
     packages=find_packages(exclude=['contrib', 'docs', 'tests']),

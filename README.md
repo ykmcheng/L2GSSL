@@ -1,44 +1,135 @@
-# Medical Slice Transformer: Improved Diagnosis and Explainability on 3D Medical Images with DINOv2 
+# L2GSSL
 
-Please see our paper:  https://doi.org/10.48550/arXiv.2411.15802
+L2GSSL is a 3D medical image learning codebase built around slice-level
+representation learning, DINOv2-style encoders, downstream classification, and
+baseline comparisons including ResNet, VoCo, and HybridViT experiments.
 
-![MST](media/MST.jpg)
-<br>
-<b>Figure:  Overview of the Model Architecture and Attention Flow. </b> <br>(a) The Medical Slice Transformer framework processes individual MRI or CT slices using 2D image encoders, such as DINOv2, and then passes the encoded outputs through the Slice Transformer for downstream classification tasks. <br>(b) Visualization of attention mechanisms showing how the Slice Transformer assigns attention to specific slices and how within-slice attention is further refined to specific patches, resulting in a combined attention map highlighting regions of interest in the input volume. 
+This repository keeps source code, preprocessing utilities, and reproducible
+example commands. Training outputs such as checkpoints, logs, W&B runs, result
+CSVs, and medical image data are intentionally excluded from version control.
 
-## Step 1: Setup 
-* Clone this repository `git clone https://github.com/mueller-franzes/MST`
-* Run: `conda env create -f environment.yaml` 
-* Run `conda activate MST`
+## Setup
 
-## Step 2: Setup Data
+Clone the repository and create the environment:
 
-### Option A: Public Data 
-* Download data (use 'Classic Directory Name' for TCIA):
-   * [LIDC-IDRI](https://www.cancerimagingarchive.net/collection/lidc-idri/)
-   * [DUKE](https://www.cancerimagingarchive.net/collection/duke-breast-cancer-mri/)
-   * [MRNet](https://stanfordmlgroup.github.io/competitions/mrnet/)
-* Follow preprocessing steps in [scripts/preprocessing](scripts/preprocessing)
+```bash
+git clone <your-l2gssl-repo-url>
+cd L2GSSL
+conda env create -f environment.yaml
+conda activate L2GSSL
+pip install -e .
+```
 
+Alternatively, install with pip requirements:
 
-### Option B: Private Data
-* Add your own dataset to [mst/data/datasets](mst/data/datasets)
-* Add your own dataset to `get_dataset()` in [scripts/main_train.py](scripts/main_train.py)  
+```bash
+pip install -r requirements.txt
+pip install -e .
+```
 
-## Step 3: Run Training
-### Option A: Use Trained Models
-Skip training and download the weights from [Zenodo](https://doi.org/10.5281/zenodo.14500631).
-### Option B: Train Models
-Run Script: [scripts/main_train.py](scripts/main_train.py)
-* Eg. `python scripts/main_train.py --dataset LIDC --model ResNet`
-* Use `--model` to select:
-    * ResNet = 3D ResNet50, 
-    * ResNetSliceTrans = MST-ResNet, 
-    * DinoV2ClassifierSlice = MST-DINOv2  
+## Data
 
-## Step 4: Predict & Evaluate Performance
-Run Script: [scripts/main_predict.py](scripts/main_predict.py)
-* Eg. `python scripts/main_predict.py --run_folder LIDC/ResNet`
-* Use `--get_attention` to compute saliency maps
-* Use `--get_segmentation` to compute segmentation masks and DICE score 
-* Use `--use_tta` to enable Test Time Augmentation 
+Dataset implementations live in `data/datasets`, and datamodule helpers live in
+`data/datamodules`.
+
+Supported public dataset paths are expected to be prepared before training:
+
+- LIDC-IDRI
+- DUKE breast cancer MRI
+- MRNet
+- Optional LNDb external-test data in LIDC-style layout
+
+Preprocessing scripts are under `scripts/preprocessing`. Add new datasets by
+creating a dataset class in `data/datasets` and registering it in the dataset
+factory used by `scripts/train_utils/data.py` or the relevant training script.
+
+## Training Entrypoints
+
+Main L2GSSL/MST-style SSL pretraining:
+
+```bash
+bash examples/pretrain_lidc_vicreg.sh
+```
+
+Downstream finetuning or linear probing:
+
+```bash
+bash examples/finetune_lidc_dinov2.sh
+```
+
+Prediction and evaluation:
+
+```bash
+bash examples/predict_lidc.sh
+```
+
+VoCo baseline pretraining:
+
+```bash
+bash examples/voco_pretrain_lidc.sh
+```
+
+HybridViT experiments:
+
+```bash
+bash examples/hybrid_vit_pretrain_lidc.sh
+```
+
+The example scripts use environment variables such as `DATA_ROOT`, `RUN_ROOT`,
+`CHECKPOINT_ROOT`, and `WANDB_MODE` so they can run on different machines without
+hard-coded personal paths.
+
+Full experiment batch scripts live under:
+
+- `examples/experiments/pretrain/`: SSL pretraining comparisons and ablations.
+- `examples/experiments/downstream/`: downstream finetune, linear-probe,
+  external-evaluation, and VoCo downstream batches.
+
+These scripts are reproducible experiment entrypoints. They may create local
+outputs under ignored run, checkpoint, evaluation, log, or result directories;
+those generated artifacts should not be committed to GitHub.
+
+Note that the scripts in `examples/experiments/pretrain/` were written for
+HPC-style batch runs. They include cluster-oriented defaults such as multi-GPU
+launch settings, SLURM-derived environment variables, and site-specific data or
+output paths. If you want to run them directly on another machine, review and
+adjust `DATA_ROOT`, checkpoint/output directories, GPU counts, node settings,
+ports, and launcher commands before starting the job.
+
+## Important Scripts
+
+- `scripts/main_pretrain.py`: SSL pretraining for DINOv2/L2GSSL-style models.
+- `scripts/main_train.py`: downstream training for ResNet, ResNetSliceTrans, and
+  DinoV2ClassifierSlice.
+- `scripts/main_predict.py`: prediction, metrics, attention maps, and optional
+  segmentation evaluation.
+- `scripts/main_voco.py`: VoCo-inspired 3D SwinUNETR/SwinViT pretraining
+  baseline.
+- `scripts/main_train_voco.py`: downstream training for the VoCo baseline.
+- `hybrid_vit/hybrid_ViT_pretrain.py`: HybridViT SSL pretraining experiment.
+- `hybrid_vit/hybrid_ViT_train.py`: HybridViT downstream finetuning.
+- `hybrid_vit/hybrid_ViT_eval.py`: HybridViT checkpoint evaluation.
+- `scripts/analysis/`: result aggregation and plotting utilities.
+
+## Code Layout
+
+- `mst/`: main L2GSSL/MST model components.
+- `data/`: dataset implementations and datamodule helpers.
+- `baselines/voco/`: VoCo-style SwinUNETR/SwinViT baseline modules.
+- `scripts/train_utils/`: shared runtime, dataset, checkpoint, and training helpers.
+
+## Outputs
+
+Generated artifacts are not committed to GitHub. Keep them in ignored locations
+such as:
+
+- `runs/`
+- `results/`
+- `wandb/`
+- `checkpoints/`
+- `eval_out/`
+- `exp/`
+- `pretrain_exp/`
+
+Large medical images and model weights (`*.nii.gz`, `*.npy`, `*.pth`, `*.ckpt`,
+and similar files) should stay outside version control.
